@@ -15,7 +15,8 @@ class AdSwap {
   static void showInterstitial(BuildContext context, {
     String category = "any",
     String platform = "flutter",
-    VoidCallback? onAdClosed, // ✅ Aggiunto il callback cruciale!
+    String? geo, // ✅ REINSERITO PER COMBACIARE CON L'SDK BUILDER
+    VoidCallback? onAdClosed, 
   }) {
     if (_pubId == null) {
       debugPrint("AdSwap Error: Call AdSwap.initialize() first.");
@@ -23,7 +24,8 @@ class AdSwap {
       return;
     }
 
-    final String url = "$_baseUrl?pubId=$_pubId&format=interstitial&category=$category&platform=$platform";
+    String url = "$_baseUrl?pubId=$_pubId&format=interstitial&category=$category&platform=$platform";
+    if (geo != null) url += "&geo=$geo";
 
     // ✅ FIX Z-Index: Usiamo PageRouteBuilder a schermo intero con opaque:false
     // Scavalca Dialogs, BottomSheet e Navigators.
@@ -52,6 +54,7 @@ class AdSwap {
 class AdSwapBanner extends StatelessWidget {
   final String category;
   final String platform;
+  final String? geo; // ✅ REINSERITO PER COMBACIARE CON L'SDK BUILDER
   final String? bgColor;
   final String? titleColor;
   final String? descColor;
@@ -60,6 +63,7 @@ class AdSwapBanner extends StatelessWidget {
     Key? key,
     this.category = "any",
     this.platform = "flutter",
+    this.geo,
     this.bgColor,
     this.titleColor,
     this.descColor,
@@ -71,6 +75,7 @@ class AdSwapBanner extends StatelessWidget {
 
     String url = "${AdSwap._baseUrl}?pubId=${AdSwap._pubId}&format=banner&category=$category&platform=$platform";
     
+    if (geo != null) url += "&geo=$geo";
     if (bgColor != null) url += "&bg=${bgColor!.replaceAll('#', '')}";
     if (titleColor != null) url += "&title=${titleColor!.replaceAll('#', '')}";
     if (descColor != null) url += "&desc=${descColor!.replaceAll('#', '')}";
