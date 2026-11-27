@@ -13,7 +13,7 @@ dependencies:
   adswap_network:
     git:
       url: https://github.com/adswap-network/AdSwap-Flutter-SDK.git
-      ref: 1.0.2
+      ref: 1.1.0
 ```
 
 Fetch dependencies:
@@ -66,3 +66,31 @@ AdSwap.showInterstitial(
 
 - [Full Integration Guide & API Reference](https://adswap.dev/docs.html)
 - [Flutter Specific SDK Guide](https://adswap.dev/flutter-cross-promotion-sdk.html)
+
+## What the SDK handles for you
+
+No extra code is needed for any of this:
+
+- **Viewability**: a banner impression counts only after 2 continuous seconds with
+  at least 55% of the banner really on screen. The SDK measures it (scrolling,
+  covered routes, inactive tabs, app in background). Pass `visibleFraction` only
+  if your banner is painted somewhere else than its layout position, or is covered
+  by widgets that do not clip it (floating bars).
+- **No ad**: the banner takes no space until an ad is drawn (`onLoaded` /
+  `onFailed`). `onAdClosed` of an interstitial is ALWAYS called exactly once, also
+  when offline, on no fill, on broken media or after the load timeout.
+- **Clicks** open in the system browser.
+
+## Changelog
+
+### 1.1.0
+
+- Fixed: the `adswap.netlify.app` redirect opened the browser instead of the ad.
+- Fixed: an interstitial that never loaded left an invisible, non-dismissible screen.
+- Fixed: off-screen banners could be counted as viewed.
+- Fixed: events lost when the ad was closed before the 60 s batch.
+- Fixed: ad clicks doing nothing on Android 11+.
+- Fixed: `platform` sent as `flutter` instead of `android` / `ios`.
+- Videos play inline.
+
+Requires the AdSwap web core 3.0 for viewability and media failures.
