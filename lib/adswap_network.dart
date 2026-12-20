@@ -18,7 +18,8 @@ bool isAdFrameUrl(String url) {
   if (url == 'about:blank') return true;
   final Uri? uri = Uri.tryParse(url);
   if (uri == null || uri.scheme != 'https') return false;
-  if (uri.host != 'adswap.dev' && uri.host != 'adswap.netlify.app') return false;
+  if (uri.host != 'adswap.dev' && uri.host != 'adswap.netlify.app')
+    return false;
   return uri.path == '/ad' || uri.path == '/ad.html';
 }
 
@@ -32,20 +33,25 @@ Uri buildAdUrl({
   String? bgColor,
   String? titleColor,
   String? descColor,
+  String? nativeLayout,
 }) {
   String hex(String value) => value.replaceAll('#', '');
-  return Uri.parse(_adPageUrl).replace(queryParameters: <String, String>{
-    'pubId': publisherId,
-    'format': format,
-    'category': category,
-    'platform': platform,
-    if (geo != null) 'geo': geo,
-    // La pagina non puo' sapere se il banner e' sullo schermo: glielo dice l'app.
-    if (format == 'banner') 'viewability': 'host',
-    if (bgColor != null) 'bg': hex(bgColor),
-    if (titleColor != null) 'title': hex(titleColor),
-    if (descColor != null) 'desc': hex(descColor),
-  });
+  return Uri.parse(_adPageUrl).replace(
+    queryParameters: <String, String>{
+      'pubId': publisherId,
+      'format': format,
+      'category': category,
+      'platform': platform,
+      'hostSdk': 'flutter-1.1.1',
+      if (geo != null) 'geo': geo,
+      // La pagina non puo' sapere se il banner e' sullo schermo: glielo dice l'app.
+      if (format == 'banner') 'viewability': 'host',
+      if (bgColor != null) 'bg': hex(bgColor),
+      if (titleColor != null) 'title': hex(titleColor),
+      if (descColor != null) 'desc': hex(descColor),
+    },
+    fragment: nativeLayout == null ? null : Uri.encodeComponent(nativeLayout),
+  );
 }
 
 String get _defaultPlatform =>
@@ -176,7 +182,8 @@ class _AdSwapInterstitialPage extends StatefulWidget {
   });
 
   @override
-  State<_AdSwapInterstitialPage> createState() => _AdSwapInterstitialPageState();
+  State<_AdSwapInterstitialPage> createState() =>
+      _AdSwapInterstitialPageState();
 }
 
 class _AdSwapInterstitialPageState extends State<_AdSwapInterstitialPage> {
@@ -251,9 +258,12 @@ class AdSwapBanner extends StatefulWidget {
   /// (es. in un overlay) o coperto da elementi che non lo ritagliano.
   final double Function()? visibleFraction;
 
+  final String? nativeLayout;
+
   const AdSwapBanner({
     super.key,
     this.visibleFraction,
+    this.nativeLayout,
     this.category = 'any',
     this.platform,
     this.geo,
@@ -268,6 +278,21 @@ class AdSwapBanner extends StatefulWidget {
 
   @override
   State<AdSwapBanner> createState() => _AdSwapBannerState();
+}
+
+/// Opt-in inline Native Assets slot. The template is rendered inside the WebView.
+class AdSwapNative extends AdSwapBanner {
+  const AdSwapNative({
+    super.key,
+    super.category,
+    super.geo,
+    super.height = 240,
+    super.loadTimeout,
+    super.visibleFraction,
+    super.onLoaded,
+    super.onFailed,
+    String layout = '',
+  }) : super(nativeLayout: layout);
 }
 
 class _AdSwapBannerState extends State<AdSwapBanner> {
@@ -286,7 +311,8 @@ class _AdSwapBannerState extends State<AdSwapBanner> {
     return _AdSwapWebView(
       url: buildAdUrl(
         publisherId: pubId,
-        format: 'banner',
+        format: widget.nativeLayout == null ? 'banner' : 'native_v1',
+        nativeLayout: widget.nativeLayout,
         category: widget.category,
         platform: widget.platform ?? _defaultPlatform,
         geo: widget.geo,
@@ -340,11 +366,11 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
     super.initState();
     final PlatformWebViewControllerCreationParams params =
         WebViewPlatform.instance is WebKitWebViewPlatform
-            ? WebKitWebViewControllerCreationParams(
-                allowsInlineMediaPlayback: true,
-                mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-              )
-            : const PlatformWebViewControllerCreationParams();
+        ? WebKitWebViewControllerCreationParams(
+            allowsInlineMediaPlayback: true,
+            mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+          )
+        : const PlatformWebViewControllerCreationParams();
     _controller = WebViewController.fromPlatformCreationParams(params)
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.transparent)
@@ -403,8 +429,10 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
       if (fraction <= 0 && _reportedFraction <= 0) return;
       _reportedFraction = fraction;
       _controller
-          .runJavaScript('window.AdSwapSDK && window.AdSwapSDK.setHostVisibility '
-              '&& window.AdSwapSDK.setHostVisibility(${fraction.toStringAsFixed(2)});')
+          .runJavaScript(
+            'window.AdSwapSDK && window.AdSwapSDK.setHostVisibility '
+            '&& window.AdSwapSDK.setHostVisibility(${fraction.toStringAsFixed(2)});',
+          )
           .catchError((Object _) {});
     });
   }
@@ -445,7 +473,8 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
         isDestructive: true,
         onConfirm: () {
           _controller.runJavaScript(
-              'window.AdSwapSDK.executeReport(${jsonEncode(adId)});');
+            'window.AdSwapSDK.executeReport(${jsonEncode(adId)});',
+          );
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             const SnackBar(content: Text('Report submitted. Thank you.')),
           );
@@ -492,12 +521,12 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
     VoidCallback? onConfirm,
   }) {
     ButtonStyle style(Color color) => TextButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          textStyle: const TextStyle(fontWeight: FontWeight.bold),
-        );
+      backgroundColor: color,
+      foregroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      textStyle: const TextStyle(fontWeight: FontWeight.bold),
+    );
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.6),
@@ -513,14 +542,20 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
                 title,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 16),
               Text(
                 content,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                    color: Color(0xFF94A3B8), fontSize: 14, height: 1.4),
+                  color: Color(0xFF94A3B8),
+                  fontSize: 14,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 28),
               Row(
@@ -537,9 +572,11 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
                   ],
                   Expanded(
                     child: TextButton(
-                      style: style(isDestructive
-                          ? const Color(0xFFEF4444)
-                          : const Color(0xFF6366F1)),
+                      style: style(
+                        isDestructive
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFF6366F1),
+                      ),
                       onPressed: () {
                         Navigator.pop(ctx);
                         onConfirm?.call();

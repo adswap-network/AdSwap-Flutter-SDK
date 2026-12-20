@@ -94,3 +94,14 @@ No extra code is needed for any of this:
 - Videos play inline.
 
 Requires the AdSwap web core 3.0 for viewability and media failures.
+
+
+## Native Assets v1
+
+Use the opt-in entry point:
+
+```text
+AdSwapNative(layout: layout, height: 240)
+```
+
+Pass a publisher-owned HTML template. Bind SDK-provided fields with `data-adswap-asset="title"`, `description`, `image`, or `logo`, and mark an optional button with `data-adswap-click`. The shared WebView renderer owns the Ad label, info dialog, report dialog, and destination navigation. Existing banner and interstitial entry points are unchanged. Native Assets requires the updated AdSwap hosted page and Worker.
