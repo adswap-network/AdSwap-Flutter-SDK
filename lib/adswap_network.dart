@@ -39,6 +39,7 @@ Uri buildAdUrl({
     'format': format,
     'category': category,
     'platform': platform,
+    'hostSdk': 'flutter-1.1.1-rc.1',
     if (geo != null) 'geo': geo,
     // La pagina non puo' sapere se il banner e' sullo schermo: glielo dice l'app.
     if (format == 'banner') 'viewability': 'host',

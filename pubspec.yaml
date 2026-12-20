@@ -1,6 +1,6 @@
 name: adswap_network
 description: AdSwap Global Network Universal SDK for Flutter.
-version: 1.1.0
+version: 1.1.1-rc.1
 homepage: https://github.com/adswap-network/AdSwap-Flutter-SDK
 publish_to: none
 
