@@ -42,7 +42,7 @@ Uri buildAdUrl({
       'format': format,
       'category': category,
       'platform': platform,
-      'hostSdk': 'flutter-1.1.1',
+      'hostSdk': 'flutter-1.1.2',
       if (geo != null) 'geo': geo,
       // La pagina non puo' sapere se il banner e' sullo schermo: glielo dice l'app.
       if (format == 'banner') 'viewability': 'host',
@@ -282,7 +282,18 @@ class AdSwapBanner extends StatefulWidget {
 
 /// Opt-in inline Native Assets slot. The template is rendered inside the WebView.
 class AdSwapNative extends AdSwapBanner {
+  /// Optional trusted, app-owned renderer for the Native Assets JS API.
+  /// The callback is evaluated once per WebView. Theme changes keep the ad.
+  final String Function(Uri request)? documentBuilder;
+  final Brightness? brightness;
+  /// Optional Y coordinate of a scroll viewport's top edge in slot-local
+  /// logical pixels. Null clears the mask. Only for overlays above a list.
+  final ValueListenable<double?>? headerFade;
+
   const AdSwapNative({
+    this.documentBuilder,
+    this.brightness,
+    this.headerFade,
     super.key,
     super.category,
     super.geo,
@@ -308,7 +319,11 @@ class _AdSwapBannerState extends State<AdSwapBanner> {
       widget.onFailed?.call();
     }
 
+    final native = widget is AdSwapNative ? widget as AdSwapNative : null;
     return _AdSwapWebView(
+      documentBuilder: native?.documentBuilder,
+      brightness: native?.brightness,
+      headerFade: native?.headerFade,
       url: buildAdUrl(
         publisherId: pubId,
         format: widget.nativeLayout == null ? 'banner' : 'native_v1',
@@ -341,7 +356,14 @@ class _AdSwapWebView extends StatefulWidget {
   final VoidCallback onClose;
   final double Function()? visibleFraction;
 
+  final String Function(Uri request)? documentBuilder;
+  final Brightness? brightness;
+  final ValueListenable<double?>? headerFade;
+
   const _AdSwapWebView({
+    this.documentBuilder,
+    this.brightness,
+    this.headerFade,
     this.visibleFraction,
     required this.url,
     required this.loadTimeout,
@@ -364,6 +386,7 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
   @override
   void initState() {
     super.initState();
+    widget.headerFade?.addListener(_syncHeaderFade);
     final PlatformWebViewControllerCreationParams params =
         WebViewPlatform.instance is WebKitWebViewPlatform
         ? WebKitWebViewControllerCreationParams(
@@ -394,7 +417,11 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
     if (platform is AndroidWebViewController) {
       platform.setMediaPlaybackRequiresUserGesture(false);
     }
-    _controller.loadRequest(widget.url).catchError((Object _) => _fail());
+    final builder = widget.documentBuilder;
+    final load = builder == null
+        ? _controller.loadRequest(widget.url)
+        : _controller.loadHtmlString(builder(widget.url), baseUrl: _adPageUrl);
+    load.catchError((Object _) => _fail());
     _watchdog = Timer(widget.loadTimeout, _fail);
   }
 
@@ -404,7 +431,35 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
     widget.onFailed();
   }
 
+  @override
+  void didUpdateWidget(_AdSwapWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.brightness != oldWidget.brightness) _syncTheme();
+    if (widget.headerFade != oldWidget.headerFade) {
+      oldWidget.headerFade?.removeListener(_syncHeaderFade);
+      widget.headerFade?.addListener(_syncHeaderFade);
+      _syncHeaderFade();
+    }
+  }
+
+  void _syncHeaderFade() {
+    if (!mounted || !_loaded) return;
+    final offset = widget.headerFade?.value;
+    final value = offset != null && offset.isFinite ? offset.toStringAsFixed(2) : 'null';
+    _controller.runJavaScript(
+      'window.setAdHeaderFade?.($value);',
+    ).catchError((Object _) {});
+  }
+
+  void _syncTheme() {
+    if (widget.brightness == null) return;
+    _controller.runJavaScript(
+      "document.documentElement.dataset.theme = '${widget.brightness!.name}';",
+    ).catchError((Object _) {});
+  }
+
   Future<void> _injectBridge() async {
+    _syncTheme();
     try {
       await _controller.runJavaScript(_bridgeScript);
     } catch (e) {
@@ -444,6 +499,8 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
       if (_loaded) return;
       _watchdog?.cancel();
       setState(() => _loaded = true);
+      _syncTheme();
+      if (widget.headerFade != null) _syncHeaderFade();
       if (widget.collapsedUntilLoaded) _startVisibilityReports();
       widget.onLoaded?.call();
     } else if (msg == 'counted') {
@@ -464,6 +521,10 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
         content: msg.substring(5),
         confirmText: 'Got it',
       );
+    } else if (msg == 'report-failed') {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not send report. Please try again.')),
+      );
     } else if (msg.startsWith('report:')) {
       final String adId = msg.substring(7);
       _showAdSwapDialog(
@@ -472,12 +533,11 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
         confirmText: 'Report',
         isDestructive: true,
         onConfirm: () {
+          if (!mounted) return;
           _controller.runJavaScript(
-            'window.AdSwapSDK.executeReport(${jsonEncode(adId)});',
-          );
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            const SnackBar(content: Text('Report submitted. Thank you.')),
-          );
+            'void window.AdSwapSDK.executeReport(${jsonEncode(adId)})'
+            '.then(ok => { if (ok === false) AdSwapFlutter.postMessage("report-failed"); });',
+          ).catchError((Object _) {});
         },
       );
     }
@@ -509,9 +569,12 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
   void dispose() {
     _watchdog?.cancel();
     _visibilityTimer?.cancel();
+    widget.headerFade?.removeListener(_syncHeaderFade);
     if (_loaded) _flushEvents();
     super.dispose();
   }
+
+  bool _dialogOpen = false;
 
   void _showAdSwapDialog({
     required String title,
@@ -527,6 +590,8 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
       padding: const EdgeInsets.symmetric(vertical: 14),
       textStyle: const TextStyle(fontWeight: FontWeight.bold),
     );
+    if (_dialogOpen || !mounted) return;
+    _dialogOpen = true;
     showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.6),
@@ -590,7 +655,7 @@ class _AdSwapWebViewState extends State<_AdSwapWebView> {
           ),
         ),
       ),
-    );
+    ).whenComplete(() => _dialogOpen = false);
   }
 
   @override

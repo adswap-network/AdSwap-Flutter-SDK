@@ -13,7 +13,7 @@ dependencies:
   adswap_network:
     git:
       url: https://github.com/adswap-network/AdSwap-Flutter-SDK.git
-      ref: 1.1.0
+      ref: 1.1.2
 ```
 
 Fetch dependencies:
@@ -105,3 +105,21 @@ AdSwapNative(layout: layout, height: 240)
 ```
 
 Pass a publisher-owned HTML template. Bind SDK-provided fields with `data-adswap-asset="title"`, `description`, `image`, or `logo`, and mark an optional button with `data-adswap-click`. The shared WebView renderer owns the Ad label, info dialog, report dialog, and destination navigation. Existing banner and interstitial entry points are unchanged. Native Assets requires the updated AdSwap hosted page and Worker.
+
+## Optional Flutter host integration
+
+Existing AdSwapNative(layout: ..., height: ...) calls work without custom HTML documents.
+The hosted page uses the same Flutter info and confirmation dialogs as Banner.
+Provide brightness to update document.documentElement.dataset.theme (light/dark)
+without loading a second ad. For a WebView drawn above the scroll viewport,
+pass a ValueNotifier<double?> as headerFade. After layout or scrolling, set its
+value to the viewport top minus the slot top in logical pixels, or null to
+clear. The standard host applies an 18px fade. Keep visibility reporting
+separate. No automatic knowledge of an app's overlays is assumed.
+
+Use documentBuilder only for trusted application documents. Never pass user
+or advertiser HTML to this callback. It replaces the standard page and must
+initialize the official Core and Native module, preserve their controls and
+visibility contract, forward loaded/failed status to AdSwapFlutter, and
+implement window.setAdHeaderFade(offset) if a custom fade is needed.
+Use layout for ordinary templates. No ad campaign or publisher ID is bundled.

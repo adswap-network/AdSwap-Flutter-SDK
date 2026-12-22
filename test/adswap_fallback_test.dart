@@ -41,7 +41,13 @@ class _FakeController extends PlatformWebViewController {
   }
 
   @override
-  Future<void> loadRequest(LoadRequestParams params) async {}
+  Future<void> loadRequest(LoadRequestParams params) async {
+    _scripts.add('request:' + params.uri.toString());
+  }
+  @override
+  Future<void> loadHtmlString(String html, {String? baseUrl}) async {
+    _scripts.add('document:' + html);
+  }
   @override
   Future<void> runJavaScript(String javaScript) async =>
       _scripts.add(javaScript);
@@ -83,8 +89,56 @@ Future<BuildContext> _pumpHost(WidgetTester tester, [Widget? child]) async {
 
 void main() {
   setUp(() async {
+    _scripts.clear();
     WebViewPlatform.instance = _FakePlatform();
     await AdSwap.initialize(publisherId: 'PUB-TEST');
+  });
+
+  testWidgets('Native standard: one dialog, cancel or confirm, one load', (t) async {
+    final fade = ValueNotifier<double?>(null);
+    await _pumpHost(t, AdSwapNative(headerFade: fade, brightness: Brightness.light));
+    _channel!(const JavaScriptMessage(message: 'loaded'));
+    await t.pumpAndSettle();
+    expect(_scripts.where((x) => x.startsWith('request:')).single, contains('native_v1'));
+    expect(_scripts.any((x) => x.contains("dataset.theme = 'light'")), isTrue);
+    fade.value = 6;
+    expect(_scripts.last, contains('setAdHeaderFade?.(6.00)'));
+    fade.value = null;
+    expect(_scripts.last, contains('setAdHeaderFade?.(null)'));
+    _channel!(const JavaScriptMessage(message: 'info:Demo sponsor'));
+    _channel!(const JavaScriptMessage(message: 'info:Duplicate'));
+    await t.pumpAndSettle();
+    expect(find.text('Demo sponsor'), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+    await t.tap(find.text('Got it'));
+    await t.pumpAndSettle();
+    for (final choice in ['Cancel','Report']) {
+      _channel!(const JavaScriptMessage(message: 'report:sample'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('inappropriate content'), findsOneWidget);
+      await t.tap(find.text(choice));
+      await t.pumpAndSettle();
+      expect(_scripts.where((x) => x.contains('executeReport')), hasLength(choice == 'Report' ? 1 : 0));
+    }
+    expect(_scripts.where((x) => x.startsWith('request:')), hasLength(1));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 4));
+    final count = _scripts.length;
+    fade.value = 9;
+    expect(_scripts.length, count);
+    fade.dispose();
+  });
+
+  testWidgets('Native custom: theme change preserves document', (t) async {
+    for (final mode in [Brightness.dark, Brightness.light]) {
+      await _pumpHost(t, AdSwapNative(documentBuilder: (_) => '<html></html>', brightness: mode));
+      if (mode == Brightness.dark) _channel!(const JavaScriptMessage(message: 'loaded'));
+      await t.pumpAndSettle();
+      expect(_scripts.lastWhere((s) => s.contains('dataset.theme')), contains(mode.name));
+    }
+    expect(_scripts.where((s) => s.startsWith('document:')), hasLength(1));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 4));
   });
 
   testWidgets('interstitial senza annuncio: si chiude da solo', (tester) async {
